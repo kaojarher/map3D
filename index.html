@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Map2Model 3D</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css"/>
+<style>
+*{-webkit-box-sizing:border-box;box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;background:#0f0f13;color:#e0e0e0;font-family:-apple-system,sans-serif;overflow:hidden;}
+
+/* ── 頂部標題 ── */
+#hdr{
+  position:fixed;top:0;left:0;right:0;height:50px;
+  background:#1a1a22;border-bottom:1px solid #2e2e3e;
+  display:-webkit-box;display:-webkit-flex;display:flex;
+  -webkit-box-align:center;-webkit-align-items:center;align-items:center;
+  padding:0 14px;z-index:300;
+}
+#hdr-title{font-size:1rem;font-weight:700;color:#00e5ff;-webkit-box-flex:1;-webkit-flex:1;flex:1;}
+#hdr-step{font-size:0.7rem;font-weight:700;padding:4px 10px;border-radius:16px;background:#e91e63;color:#fff;white-space:nowrap;}
+
+/* ── 主區塊：地圖 ── */
+#map-wrap{
+  position:fixed;top:50px;left:0;right:0;
+  height:45vh; /* 地圖固定 45vh */
+  z-index:1;
+}
+#map-container{width:100%;height:100%;}
+
+/* 選區遮罩提示 */
+#sel-banner{
+  display:none;position:absolute;bottom:10px;left:50%;
+  -webkit-transform:translateX(-50%);transform:translateX(-50%);
+  background:#e91e63;color:#fff;padding:8px 18px;border-radius:20px;
+  font-size:0.8rem;font-weight:700;white-space:nowrap;z-index:200;
+  -webkit-box-shadow:0 2px 8px rgba(0,0,0,0.5);box-shadow:0 2px 8px rgba(0,0,0,0.5);
+}
+
+/* ── 3D 視圖 ── */
+#three-wrap{
+  position:fixed;top:calc(50px + 45vh);left:0;right:0;
+  height:calc(55vh - 50px - 56px); /* 剩餘空間 */
+  background:#070710;z-index:1;
+}
+#three-container{width:100%;height:100%;}
+#three-label{
+  position:absolute;top:6px;left:8px;
+  background:rgba(10,10,20,0.8);border:1px solid #00e5ff;
+  color:#00e5ff;padding:3px 9px;border-radius:14px;font-size:0.65rem;
+  pointer-events:none;z-index:10;
+}
+
+/* ── 底部控制面板（固定高 56px 的分頁列） ── */
+#tab-bar{
+  position:fixed;bottom:0;left:0;right:0;height:56px;
+  background:#1a1a22;border-top:1px solid #2e2e3e;
+  display:-webkit-box;display:-webkit-flex;display:flex;z-index:300;
+}
+.tab-btn{
+  -webkit-box-flex:1;-webkit-flex:1;flex:1;
+  background:none;border:none;color:#666;
+  display:-webkit-box;display:-webkit-flex;display:flex;
+  -webkit-box-orient:vertical;-webkit-box-direction:normal;
+  -webkit-flex-direction:column;flex-direction:column;
+  -webkit-box-align:center;-webkit-align-items:center;align-items:center;
+  -webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;
+  gap:3px;font-size:0.58rem;font-weight:600;cursor:pointer;
+  -webkit-transition:color 0.2s;transition:color 0.2s;
+  letter-spacing:0.02em;
+}
+.tab-btn .ico{font-size:1.25rem;line-height:1;}
+.tab-btn.on{color:#00e5ff;}
+.tab-btn:active{opacity:0.6;}
+
+/* ── 彈出面板（從底部滑入） ── */
+#drawer{
+  position:fixed;left:0;right:0;bottom:56px;
+  background:#1a1a22;border-top:1px solid #2e2e3e;
+  border-radius:16px 16px 0 0;
+  -webkit-transform:translateY(100%);transform:translateY(100%);
+  -webkit-transition:-webkit-transform 0.28s ease;transition:transform 0.28s ease;
+  z-index:200;overflow-y:auto;max-height:60vh;
+  -webkit-box-shadow:0 -4px 20px rgba(0,0,0,0.6);box-shadow:0 -4px 20px rgba(0,0,0,0.6);
+}
+#drawer.show{-webkit-transform:translateY(0);transform:translateY(0);}
+.drag-bar{width:36px;height:4px;border-radius:2px;background:#333;margin:10px auto 8px;}
+
+/* 面板內容區 */
+.pane{display:none;padding:4px 16px 20px;}
+.pane.act{display:block;}
+.pane-title{font-size:0.68rem;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:10px;}
+
+/* 按鈕 */
+.btn{
+  width:100%;border:none;border-radius:11px;
+  padding:14px;font-size:0.9rem;font-weight:700;
+  color:#fff;cursor:pointer;margin-bottom:10px;
+  display:block;text-align:center;
+  -webkit-transition:opacity 0.15s;transition:opacity 0.15s;
+}
+.btn:active{opacity:0.75;}
+.btn:disabled,.btn[disabled]{opacity:0.3;pointer-events:none;}
+.btn-gps {background:#ff5722;}
+.btn-sel {background:#e91e63;}
+.btn-gen {background:#00e5ff;color:#000;}
+.btn-obj {background:#4caf50;}
+.btn-stl {background:#7c4dff;}
+
+/* 狀態卡 */
+.card{border-radius:10px;padding:11px 13px;background:#22222e;border:1px solid #2e2e3e;font-size:0.8rem;line-height:1.6;margin-bottom:10px;}
+.card.warn{border-color:#e91e63;color:#e91e63;font-weight:700;}
+.card.ok  {border-color:#4caf50;color:#c8e6c9;}
+.card.info{color:#aaa;}
+
+/* 統計格線 */
+.sg{display:-webkit-box;display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;gap:8px;margin-top:4px;}
+.sc{
+  -webkit-box-flex:1;-webkit-flex:1 1 calc(50% - 4px);flex:1 1 calc(50% - 4px);
+  background:#22222e;border-radius:10px;padding:12px;text-align:center;
+}
+.sv{font-size:1.3rem;font-weight:800;color:#00e5ff;}
+.sl{font-size:0.65rem;color:#888;margin-top:2px;}
+
+/* Loading 遮罩 */
+#loading{
+  display:none;position:fixed;inset:0 0 56px 0;z-index:400;
+  background:rgba(10,10,20,0.9);
+  -webkit-box-orient:vertical;-webkit-box-direction:normal;
+  -webkit-flex-direction:column;flex-direction:column;
+  -webkit-box-align:center;-webkit-align-items:center;align-items:center;
+  -webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;
+  gap:16px;
+}
+#loading.show{display:-webkit-box;display:-webkit-flex;display:flex;}
+.spin{width:44px;height:44px;border-radius:50%;border:4px solid #333;border-top-color:#00e5ff;-webkit-animation:sp 0.8s linear infinite;animation:sp 0.8s linear infinite;}
+@-webkit-keyframes sp{to{-webkit-transform:rotate(360deg);transform:rotate(360deg);}}
+@keyframes sp{to{transform:rotate(360deg);}}
+#loading-txt{color:#00e5ff;font-weight:700;font-size:0.9rem;}
+</style>
+</head>
+<body>
+
+<!-- 頂部標題 -->
+<div id="hdr">
+  <div id="hdr-title">&#x1F5FA; Map2Model 3D</div>
+  <div id="hdr-step">步驟 1 / 3</div>
+</div>
+
+<!-- 地圖 -->
+<div id="map-wrap">
+  <div id="map-container"></div>
+  <div id="sel-banner">&#x1F4CC; 請點選地圖上的對角兩點</div>
+</div>
+
+<!-- 3D 視圖 -->
+<div id="three-wrap">
+  <div id="three-container"></div>
+  <div id="three-label">&#x1F9F1; 3D 模型</div>
+</div>
+
+<!-- 底部分頁列 -->
+<div id="tab-bar">
+  <button class="tab-btn on" id="t-gps">
+    <span class="ico">&#x1F4E1;</span>定位
+  </button>
+  <button class="tab-btn" id="t-sel">
+    <span class="ico">&#x270F;&#xFE0F;</span>選區
+  </button>
+  <button class="tab-btn" id="t-gen">
+    <span class="ico">&#x1F528;</span>生成
+  </button>
+  <button class="tab-btn" id="t-exp">
+    <span class="ico">&#x1F4BE;</span>匯出
+  </button>
+</div>
+
+<!-- 滑出面板 -->
+<div id="drawer">
+  <div class="drag-bar"></div>
+
+  <!-- 定位 -->
+  <div class="pane act" id="p-gps">
+    <div class="pane-title">&#x1F4E1; GPS 定位</div>
+    <button class="btn btn-gps" id="btn-gps">&#x1F4E1; 定位到目前位置</button>
+    <div class="card info">定位後地圖自動移到您的位置，再切換到「選區」頁面圈定範圍。</div>
+  </div>
+
+  <!-- 選區 -->
+  <div class="pane" id="p-sel">
+    <div class="pane-title">&#x270F;&#xFE0F; 圈選建模範圍</div>
+    <button class="btn btn-sel" id="btn-sel">點選對角兩點開始</button>
+    <div class="card info" id="sel-status">點按上方按鈕後，在地圖上依序點按左上、右下兩個角點即可圈定範圍（半徑限 2km 內）。</div>
+  </div>
+
+  <!-- 生成 -->
+  <div class="pane" id="p-gen">
+    <div class="pane-title">&#x1F528; 生成 3D 模型</div>
+    <button class="btn btn-gen" id="btn-gen" disabled>生成 3D 模型</button>
+    <div class="card info">確認選區後按下按鈕，系統將從 OpenStreetMap 取得數據並建立 3D 場景。</div>
+  </div>
+
+  <!-- 匯出 -->
+  <div class="pane" id="p-exp">
+    <div class="pane-title">&#x1F4BE; 匯出模型</div>
+    <button class="btn btn-obj" id="btn-obj" disabled>匯出 OBJ</button>
+    <button class="btn btn-stl" id="btn-stl" disabled>匯出 STL（3D 列印）</button>
+    <div id="stats-wrap" style="display:none;">
+      <div class="pane-title" style="margin-top:6px;">&#x1F4CA; 建模統計</div>
+      <div class="sg" id="stats-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Loading -->
+<div id="loading">
+  <div class="spin"></div>
+  <div id="loading-txt">讀取 OSM 數據中⋯</div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/OBJExporter.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/STLExporter.js"></script>
+<script>
+/* ============================================================
+   ES5 相容（iOS 12 / iPhone 6 可用）
+   ============================================================ */
+
+var map, boundsRect, startMk, endMk;
+var scene, camera, renderer, controls, modelGroup;
+var bbox = null, selMode = false, selPts = [];
+var BASE_H = 5;
+
+/* ── 工具 ── */
+function el(id){ return document.getElementById(id); }
+function show(id){ el(id).style.display = ''; }
+function hide(id){ el(id).style.display = 'none'; }
+
+/* ── 分頁切換 ── */
+var TABS = ['gps','sel','gen','exp'];
+var STEP_LABEL = ['步驟 1 / 3','步驟 2 / 3','步驟 3 / 3','完成 ✓'];
+var curTab = 'gps';
+var drawer = el('drawer');
+
+function openTab(name) {
+  curTab = name;
+  var idx = TABS.indexOf(name);
+  for (var i = 0; i < TABS.length; i++) {
+    var t = TABS[i];
+    el('t-' + t).className = 'tab-btn' + (t === name ? ' on' : '');
+    el('p-' + t).className = 'pane' + (t === name ? ' act' : '');
+  }
+  el('hdr-step').textContent = STEP_LABEL[idx] || '';
+  drawer.className = 'show' === drawer.className.replace('show','').trim() ? '' : '';
+  drawer.className = 'show'; /* 切分頁時展開面板 */
+}
+
+/* 點分頁按鈕 */
+for (var _i = 0; _i < TABS.length; _i++) {
+  (function(name){
+    el('t-' + name).addEventListener('click', function(){ openTab(name); });
+  })(TABS[_i]);
+}
+
+/* 拖下關閉面板 */
+var dragY0 = 0;
+drawer.addEventListener('touchstart', function(e){ dragY0 = e.touches[0].clientY; }, {passive:true});
+drawer.addEventListener('touchend', function(e){
+  if (e.changedTouches[0].clientY - dragY0 > 55) drawer.className = '';
+}, {passive:true});
+
+/* 點地圖區關閉面板 */
+el('map-wrap').addEventListener('touchstart', function(){
+  drawer.className = '';
+}, {passive:true});
+
+/* ── GPS ── */
+el('btn-gps').addEventListener('click', function(){
+  if (!navigator.geolocation) { alert('此裝置不支援 GPS'); return; }
+  navigator.geolocation.getCurrentPosition(
+    function(pos){ map.setView([pos.coords.latitude, pos.coords.longitude], 17); openTab('sel'); },
+    function(){ alert('無法取得位置，請確認定位權限已開啟。'); }
+  );
+});
+
+/* ── Leaflet 地圖 ── */
+function initMap() {
+  map = L.map('map-container', { zoomControl: false }).setView([25.0336, 121.5648], 16);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OSM', maxZoom: 19 }).addTo(map);
+  L.control.zoom({ position: 'topright' }).addTo(map);
+
+  var selBtn    = el('btn-sel');
+  var selStatus = el('sel-status');
+  var banner    = el('sel-banner');
+
+  selBtn.addEventListener('click', function(){
+    selMode = true;
+    selPts  = [];
+    if (boundsRect) { map.removeLayer(boundsRect); boundsRect = null; }
+    if (startMk)    { map.removeLayer(startMk); startMk = null; }
+    if (endMk)      { map.removeLayer(endMk);   endMk   = null; }
+    selBtn.textContent = '\uD83D\uDD04 重新選擇';
+    selStatus.textContent = '\u2705 模式已開啟，請點選第 1 個角點';
+    selStatus.className = 'card warn';
+    banner.style.display = 'block';
+    banner.textContent = '\uD83D\uDCCC 請點選第 1 個角點';
+    drawer.className = ''; /* 收起面板，露出地圖 */
+  });
+
+  map.on('click', function(e){
+    if (!selMode) return;
+    if (selPts.length === 0) {
+      selPts.push(e.latlng);
+      startMk = L.marker(e.latlng).addTo(map).bindPopup('點位 1').openPopup();
+      banner.textContent = '\uD83D\uDCCC 已設第 1 點，請點選第 2 個角點';
+      selStatus.textContent = '\u2705 第 1 點已設定，請繼續點選第 2 個角點';
+    } else if (selPts.length === 1) {
+      selPts.push(e.latlng);
+      endMk = L.marker(e.latlng).addTo(map).bindPopup('點位 2').openPopup();
+      var lats = [selPts[0].lat, selPts[1].lat];
+      var lngs = [selPts[0].lng, selPts[1].lng];
+      var s = Math.min(lats[0],lats[1]), n = Math.max(lats[0],lats[1]);
+      var w = Math.min(lngs[0],lngs[1]), ee= Math.max(lngs[0],lngs[1]);
+      if (L.latLng(s,w).distanceTo(L.latLng(n,ee)) > 2000) {
+        alert('選取範圍過大（超過 2km），請縮小後重試');
+        map.removeLayer(startMk); map.removeLayer(endMk);
+        selPts = [];
+        banner.textContent = '\u26A0\uFE0F 範圍過大，請重選';
+        return;
+      }
+      bbox = [s, w, n, ee];
+      boundsRect = L.rectangle([[s,w],[n,ee]], { color:'#e91e63', weight:2, fillOpacity:0.08 }).addTo(map);
+      selMode = false;
+      banner.style.display = 'none';
+      selStatus.textContent = '\u2705 選區完成！範圍已鎖定。';
+      selStatus.className = 'card ok';
+      el('btn-gen').removeAttribute('disabled');
+      openTab('gen');
+    }
+  });
+}
+
+/* ── Three.js ── */
+function initThree() {
+  var c = el('three-container');
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x070710);
+  camera = new THREE.PerspectiveCamera(45, c.clientWidth / c.clientHeight, 1, 20000);
+  camera.position.set(0, 500, 700);
+  renderer = new THREE.WebGLRenderer({ antialias: false }); /* antialias 關閉，省效能 */
+  renderer.setSize(c.clientWidth, c.clientHeight);
+  renderer.setPixelRatio(1); /* 固定 1，iPhone 6 省電 */
+  renderer.localClippingEnabled = true;
+  c.appendChild(renderer.domElement);
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.dampingFactor = 0.08;
+  controls.maxPolarAngle = Math.PI / 2 - 0.02;
+  scene.add(new THREE.AmbientLight(0x999999));
+  var dl = new THREE.DirectionalLight(0xffffff, 0.7); dl.position.set(500,1200,400); scene.add(dl);
+  window.addEventListener('resize', function(){
+    camera.aspect = c.clientWidth / c.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(c.clientWidth, c.clientHeight);
+  });
+  (function loop(){ requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+}
+
+/* ── 座標轉換 ── */
+function latlngToM(lat, lng, cLat, cLng) {
+  var R = 6378137, rad = cLat * Math.PI / 180;
+  var mLat = Math.PI * R / 180;
+  var mLng = mLat * Math.cos(rad);
+  return {
+    x: (lng - cLng) * mLng,
+    z: -(lat - cLat) * mLat,
+    dist: function(o){ return Math.sqrt(Math.pow(this.x-o.x,2)+Math.pow(this.z-o.z,2)); }
+  };
+}
+
+/* ── 生成模型 ── */
+el('btn-gen').addEventListener('click', function(){
+  if (!bbox) return;
+  var loading = el('loading');
+  loading.className = 'show';
+  el('btn-gen').setAttribute('disabled','');
+
+  if (modelGroup) scene.remove(modelGroup);
+  modelGroup = new THREE.Group();
+
+  var s=bbox[0], w=bbox[1], n=bbox[2], ee=bbox[3];
+  var cLat=(s+n)/2, cLng=(w+ee)/2;
+  var q = '[out:json][timeout:50];('
+    + 'way["building"]('+s+','+w+','+n+','+ee+');'
+    + 'relation["building"]('+s+','+w+','+n+','+ee+');'
+    + 'way["highway"]('+s+','+w+','+n+','+ee+');'
+    + 'way["waterway"]('+s+','+w+','+n+','+ee+');'
+    + 'way["natural"="water"]('+s+','+w+','+n+','+ee+');'
+    + 'way["leisure"="park"]('+s+','+w+','+n+','+ee+');'
+    + ');out body;>;out skel qt;';
+
+  el('loading-txt').textContent = '讀取 OSM 數據中⋯';
+
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', 'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(q));
+  xhr.onload = function(){
+    if (xhr.status !== 200) { alert('OSM 數據源錯誤'); done(); return; }
+    el('loading-txt').textContent = '建立 3D 場景⋯';
+    var data;
+    try { data = JSON.parse(xhr.responseText); } catch(e){ alert('資料解析失敗'); done(); return; }
+    buildScene(data, cLat, cLng, s, w, n, ee);
+    done();
+  };
+  xhr.onerror = function(){ alert('網路錯誤，請確認連線後重試'); done(); };
+  xhr.send();
+
+  function done(){
+    loading.className = '';
+    el('btn-gen').removeAttribute('disabled');
+  }
+});
+
+/* ================================================================
+   Sutherland-Hodgman 2D 多邊形裁剪
+   輸入：polygon=[{x,z},...], 邊界 minX/maxX/minZ/maxZ
+   輸出：裁剪後的多邊形頂點陣列，或 null（完全在外）
+   ================================================================ */
+function clipPolygon(poly, minX, maxX, minZ, maxZ) {
+  /* 對四個邊界依序裁剪 */
+  var edges = [
+    function(p){ return p.x >= minX; },
+    function(p){ return p.x <= maxX; },
+    function(p){ return p.z >= minZ; },
+    function(p){ return p.z <= maxZ; }
+  ];
+  var intersects = [
+    function(a,b){ var t=(minX-a.x)/(b.x-a.x); return {x:minX, z:a.z+t*(b.z-a.z)}; },
+    function(a,b){ var t=(maxX-a.x)/(b.x-a.x); return {x:maxX, z:a.z+t*(b.z-a.z)}; },
+    function(a,b){ var t=(minZ-a.z)/(b.z-a.z); return {x:a.x+t*(b.x-a.x), z:minZ}; },
+    function(a,b){ var t=(maxZ-a.z)/(b.z-a.z); return {x:a.x+t*(b.x-a.x), z:maxZ}; }
+  ];
+
+  var output = poly;
+  for (var e=0; e<4; e++) {
+    if (output.length === 0) return null;
+    var input = output;
+    output = [];
+    var inside = edges[e];
+    var inter  = intersects[e];
+    for (var i=0; i<input.length; i++) {
+      var cur  = input[i];
+      var prev = input[(i + input.length - 1) % input.length];
+      var curIn  = inside(cur);
+      var prevIn = inside(prev);
+      if (curIn) {
+        if (!prevIn) output.push(inter(prev, cur));
+        output.push(cur);
+      } else if (prevIn) {
+        output.push(inter(prev, cur));
+      }
+    }
+  }
+  return output.length >= 3 ? output : null;
+}
+
+/* 線段裁剪：回傳邊界內的子段陣列 [{x1,z1,x2,z2},...] */
+function clipSegment(ax, az, bx, bz, minX, maxX, minZ, maxZ) {
+  /* Cohen-Sutherland line clipping */
+  function code(x, z) {
+    return (x < minX ? 1 : 0) | (x > maxX ? 2 : 0) |
+           (z < minZ ? 4 : 0) | (z > maxZ ? 8 : 0);
+  }
+  var c0=code(ax,az), c1=code(bx,bz);
+  while (true) {
+    if (!(c0|c1)) return {ax:ax,az:az,bx:bx,bz:bz};   /* 完全在內 */
+    if (c0&c1)    return null;                           /* 完全在外 */
+    var c = c0 || c1, x, z;
+    if      (c&1){ z=az+(bz-az)*(minX-ax)/(bx-ax); x=minX; }
+    else if (c&2){ z=az+(bz-az)*(maxX-ax)/(bx-ax); x=maxX; }
+    else if (c&4){ x=ax+(bx-ax)*(minZ-az)/(bz-az); z=minZ; }
+    else          { x=ax+(bx-ax)*(maxZ-az)/(bz-az); z=maxZ; }
+    if (c===c0){ ax=x; az=z; c0=code(ax,az); }
+    else       { bx=x; bz=z; c1=code(bx,bz); }
+  }
+}
+
+function buildScene(osmData, cLat, cLng, s, w, n, ee) {
+  var nodes = {};
+  for (var i=0; i<osmData.elements.length; i++) {
+    var el2 = osmData.elements[i];
+    if (el2.type === 'node') nodes[el2.id] = { lat: el2.lat, lon: el2.lon };
+  }
+
+  var pSW = latlngToM(s,w,cLat,cLng), pNE = latlngToM(n,ee,cLat,cLng);
+  var minX = Math.min(pSW.x,pNE.x), maxX = Math.max(pSW.x,pNE.x);
+  var minZ = Math.min(-pSW.z,-pNE.z), maxZ = Math.max(-pSW.z,-pNE.z);
+  var bW=maxX-minX, bL=maxZ-minZ, cX=(minX+maxX)/2, cZ=(minZ+maxZ)/2;
+
+  /* 材質不再需要 clippingPlanes — 幾何已在 JS 層裁剪 */
+  var baseG = new THREE.BoxGeometry(bW,BASE_H,bL);
+  baseG.translate(cX,-BASE_H/2,cZ);
+  modelGroup.add(new THREE.Mesh(baseG, new THREE.MeshStandardMaterial({color:0x1d1d1d,roughness:0.95})));
+
+  var mBld  = new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.4});
+  var mRoad = new THREE.MeshStandardMaterial({color:0x222222,roughness:0.9});
+  var mWat  = new THREE.MeshStandardMaterial({color:0x0a3641,roughness:0.3});
+  var mPark = new THREE.MeshStandardMaterial({color:0x182422,roughness:0.9});
+  var counts = {b:0,r:0,w:0,p:0};
+
+  for (var j=0; j<osmData.elements.length; j++) {
+    var way = osmData.elements[j];
+    if (way.type !== 'way' || !way.nodes || way.nodes.length < 2) continue;
+    var pts = [];
+    for (var k=0; k<way.nodes.length; k++) {
+      var nd = nodes[way.nodes[k]];
+      if (nd) pts.push(latlngToM(nd.lat, nd.lon, cLat, cLng));
+    }
+    if (pts.length < 2) continue;
+    var tags = way.tags || {};
+
+    if (tags.building) {
+      if (pts.length < 3) continue;
+      /* 將 pts 轉為 Shape 平面座標（x, -z） */
+      var poly2d = [];
+      for (var p=0; p<pts.length; p++) poly2d.push({x:pts[p].x, z:-pts[p].z});
+      /* 邊界在 Shape 座標系：minZ_shape = -maxZ_world, maxZ_shape = -minZ_world */
+      var clipped = clipPolygon(poly2d, minX, maxX, -maxZ, -minZ);
+      if (!clipped || clipped.length < 3) continue;
+
+      var h = 10 + Math.random() * 25;
+      if (tags['building:levels']) h = parseFloat(tags['building:levels']) * 3.5;
+      else if (tags.height) h = parseFloat(tags.height);
+
+      var shape = new THREE.Shape();
+      shape.moveTo(clipped[0].x, clipped[0].z);
+      for (var p2=1; p2<clipped.length; p2++) shape.lineTo(clipped[p2].x, clipped[p2].z);
+      var geo = new THREE.ExtrudeGeometry(shape,{steps:1,depth:h,bevelEnabled:false});
+      geo.rotateX(-Math.PI/2);
+      var mesh = new THREE.Mesh(geo, mBld); mesh.position.y = 0.2;
+      modelGroup.add(mesh); counts.b++;
+
+    } else if (tags.highway) {
+      var wS = (tags.highway==='motorway'||tags.highway==='trunk') ? 7 : 4;
+      for (var r=0; r<pts.length-1; r++) {
+        var pA=pts[r], pB=pts[r+1];
+        /* Cohen-Sutherland 裁剪，座標系：worldX, worldZ = -shapez */
+        var seg = clipSegment(pA.x, -pA.z, pB.x, -pB.z, minX, maxX, -maxZ, -minZ);
+        if (!seg) continue;
+        /* 轉回世界 Z */
+        var wax=seg.ax, waz=-seg.az, wbx=seg.bx, wbz=-seg.bz;
+        var len = Math.sqrt(Math.pow(wbx-wax,2)+Math.pow(wbz-waz,2));
+        if (len < 0.2) continue;
+        var rg = new THREE.BoxGeometry(wS,0.15,len);
+        rg.rotateY(Math.atan2(wbx-wax, waz-wbz));
+        rg.translate((wax+wbx)/2, 0.05, (waz+wbz)/2);
+        modelGroup.add(new THREE.Mesh(rg,mRoad));
+      }
+      counts.r++;
+
+    } else if (tags.waterway || tags.natural==='water' || tags.leisure==='park') {
+      if (pts.length < 3) continue;
+      var wpoly = [];
+      for (var qp=0; qp<pts.length; qp++) wpoly.push({x:pts[qp].x, z:-pts[qp].z});
+      var wclipped = clipPolygon(wpoly, minX, maxX, -maxZ, -minZ);
+      if (!wclipped || wclipped.length < 3) continue;
+
+      var ws = new THREE.Shape();
+      ws.moveTo(wclipped[0].x, wclipped[0].z);
+      for (var qp2=1; qp2<wclipped.length; qp2++) ws.lineTo(wclipped[qp2].x, wclipped[qp2].z);
+      var wg = new THREE.ExtrudeGeometry(ws,{steps:1,depth:0.1,bevelEnabled:false});
+      wg.rotateX(-Math.PI/2);
+      var isW = tags.waterway||tags.natural==='water';
+      var wm = new THREE.Mesh(wg, isW?mWat:mPark);
+      wm.position.y = isW?0.03:0.01;
+      modelGroup.add(wm);
+      if (isW) counts.w++; else counts.p++;
+    }
+  }
+
+  scene.add(modelGroup);
+  controls.target.set(cX,0,cZ);
+  camera.position.set(cX,bL*1.0,cZ+bL*1.2);
+  controls.update();
+
+  el('btn-obj').removeAttribute('disabled');
+  el('btn-stl').removeAttribute('disabled');
+
+  var labels = [
+    ['&#x1F3E2;',counts.b,'棟建築'],
+    ['&#x1F6E3;',counts.r,'條道路'],
+    ['&#x1F4A7;',counts.w,'處水體'],
+    ['&#x1F333;',counts.p,'處綠地']
+  ];
+  var grid = el('stats-grid');
+  grid.innerHTML = '';
+  for (var si=0; si<labels.length; si++) {
+    var d = document.createElement('div');
+    d.className = 'sc';
+    d.innerHTML = '<div class="sv">'+labels[si][0]+' '+labels[si][1]+'</div><div class="sl">'+labels[si][2]+'</div>';
+    grid.appendChild(d);
+  }
+  el('stats-wrap').style.display = '';
+  openTab('exp');
+}
+
+/* ── 匯出 ── */
+el('btn-obj').addEventListener('click', function(){
+  if (!modelGroup) return;
+  saveBlob(new Blob([new THREE.OBJExporter().parse(modelGroup)],{type:'text/plain'}),'city.obj');
+});
+el('btn-stl').addEventListener('click', function(){
+  if (!modelGroup) return;
+  saveBlob(new Blob([new THREE.STLExporter().parse(modelGroup,{binary:true})],{type:'application/octet-stream'}),'city.stl');
+});
+function saveBlob(blob, name){
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name; a.click();
+}
+
+/* ── 啟動 ── */
+window.addEventListener('load', function(){
+  initMap();
+  initThree();
+  openTab('gps');
+});
+</script>
+</body>
+</html>
